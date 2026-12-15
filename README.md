@@ -1,13 +1,15 @@
 # 🛡️ ValidadorMail Pro
 
 > **Documentação Oficial da API & SDK de Auditoria Profunda de E-mails.**  
-> 🔒 **Atenção:** Este repositório destina-se exclusivamente à visualização de documentação técnica e integração do cliente SDK. O serviço de API em nuvem é operado através do nosso **Site de APIs (em breve)**. O acesso aos endpoints na borda requer obrigatoriamente uma **Chave de API (`x-api-key`)** ativa.
+> 🔒 **Atenção:** Este repositório destina-se exclusivamente à visualização de documentação técnica e integração do cliente SDK. O serviço de API em nuvem é operado através do nosso **Site de APIs (em breve)**. O acesso aos endpoints na borda não exige chave obrigatória
 
-[![Status](https://img.shields.io/badge/Status-Cloudflare%20Edge%20API-success.svg)](#)
-[![CI/CD Tests](https://github.com/clepta2/validadormail-pro/actions/workflows/test.yml/badge.svg)](https://github.com/clepta2/validadormail-pro/actions)
-[![Padrão](https://img.shields.io/badge/Padrão-RFC%205322%20%26%20DNS%20MX-blue.svg)](#)
-[![Autenticação](https://img.shields.io/badge/Autenticação-x--api--key%20Obrigatória-orange.svg)](#)
-[![License: Proprietary](https://img.shields.io/badge/License-Proprietária%20%2F%20Portal%20de%20APIs-red.svg)](LICENSE)
+[![CI](https://github.com/clepta2/validadormail-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/validadormail-pro/actions/workflows/ci.yml)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: Proprietary](https://img.shields.io/badge/License-Propriet%C3%A1ria-red.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+
+> Leitura pública sem chave obrigatória, com limite por IP/cache e escrita bloqueada. Chave opcional só eleva cota; chave falsa não eleva nada. Não registre e-mail completo em log.
 
 ---
 
@@ -56,11 +58,11 @@ console.log(resCompleto.servidoresMx);   // ["smtp.google.com"]
 
 ---
 
-## 🌐 Endpoint Anycast Edge (Requer x-api-key)
+## 🌐 Endpoint Anycast Edge (sem chave obrigatória)
 
 * **Endpoint Cloudflare:** `GET https://validadormail-pro-api.clepta3.workers.dev/api/validar-email?email=...`
 * **Cluster:** Cloudflare Anycast (`clepta3.workers.dev`)
-* **Autenticação:** Header `x-api-key` ou `Authorization: Bearer <key>`
+* **Autenticação:** sem chave obrigatória; `x-api-key` opcional ou `Authorization: Bearer <key>`
 * **Latência:** `<15ms`
 
 ### Exemplo via cURL:
