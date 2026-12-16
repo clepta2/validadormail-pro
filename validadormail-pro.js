@@ -5,7 +5,7 @@
  * (TTL curto, dedupe de consultas simultaneas); nao guarda e-mail completo.
  * Licenca proprietaria: ver LICENSE.
  */
-import DISPOSABLE_LIST from './data/disposable-domains.json' with { type: 'json' };
+import DISPOSABLE_LIST from './data/disposable-domains.js';
 
 const DISPOSABLE_SET = new Set(DISPOSABLE_LIST.map((d) => d.toLowerCase()));
 const mxCache = /* @__PURE__ */ new Map();
