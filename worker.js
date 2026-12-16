@@ -48,9 +48,15 @@ function checkRateLimit(bucket, limit = RATE_LIMIT, windowMs = RATE_WINDOW_MS, c
 
 async function bucketForIp(request, suffix) {
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));
-  const hex = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
-  return hex + suffix;
+  if (globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));
+    const hex = [...new Uint8Array(digest).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return hex + suffix;
+  }
+  // Fallback (Node 18 sem crypto global): hash simples so p/ chave do bucket.
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < ip.length; i++) { h1 = Math.imul(h1 ^ ip.charCodeAt(i), 0x01000193); h2 = Math.imul(h2 ^ ip.charCodeAt(i), 0x85ebca6b); }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0') + suffix;
 }
 
 function rateHeaders(rl) {
