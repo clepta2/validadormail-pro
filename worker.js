@@ -104,7 +104,7 @@ async function readJsonCapped(request, maxBytes = MAX_BODY_BYTES) {
   try { return { value: JSON.parse(new TextDecoder().decode(buf)) }; } catch (_) { return { value: null }; }
 }
 
-export default {
+var __headersInlineDefault = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/$/, '');
@@ -322,3 +322,40 @@ function getHtmlDemo() {
 </body>
 </html>`;
 }
+
+// --- headers lote 20261216: nosniff/referrer/reset epoch/Allow em toda resposta ---
+var __headersOrigDefault = __headersInlineDefault;
+var __headersWrapper = {
+  async fetch(request, env, ctx) {
+    const res = await __headersOrigDefault.fetch(request, env, ctx);
+    const headers = new Headers(res.headers);
+    if (!headers.has("X-Content-Type-Options")) headers.set("X-Content-Type-Options", "nosniff");
+    if (!headers.has("Referrer-Policy")) headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    const nowSec = Math.floor(Date.now() / 1000);
+    const resetRaw = headers.get("X-RateLimit-Reset");
+    if (!resetRaw) {
+      const retry = Number(headers.get("Retry-After"));
+      const delta = res.status === 429 && Number.isFinite(retry) && retry > 0 ? Math.ceil(retry) : 60;
+      headers.set("X-RateLimit-Reset", String(nowSec + delta));
+    } else if (/^\d+$/.test(resetRaw.trim())) {
+      const n = Number(resetRaw.trim());
+      if (n > 1e12) headers.set("X-RateLimit-Reset", String(Math.floor(n / 1000)));
+      else if (n > 0 && n < 1e9) headers.set("X-RateLimit-Reset", String(nowSec + Math.ceil(n)));
+    } else {
+      const parsed = Date.parse(resetRaw);
+      headers.set("X-RateLimit-Reset", String(Number.isFinite(parsed) ? Math.floor(parsed / 1000) : nowSec + 60));
+    }
+    if (headers.has("X-RateLimit-Limit") && !headers.has("X-RateLimit-Remaining")) {
+      headers.set("X-RateLimit-Remaining", headers.get("X-RateLimit-Limit"));
+    }
+    if (res.status === 405 && !headers.has("Allow")) headers.set("Allow", "GET, POST, OPTIONS");
+    const expose = new Set((headers.get("Access-Control-Expose-Headers") || "").split(",").map((x) => x.trim()).filter(Boolean));
+    ["X-RateLimit-Limit","X-RateLimit-Remaining","X-RateLimit-Reset","X-RateLimit-Scope","Retry-After","Allow"].forEach((h) => expose.add(h));
+    headers.set("Access-Control-Expose-Headers", [...expose].join(", "));
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  }
+};
+if (__headersOrigDefault && typeof __headersOrigDefault.scheduled === "function") {
+  __headersWrapper.scheduled = (...args) => __headersOrigDefault.scheduled(...args);
+}
+export default __headersWrapper;
