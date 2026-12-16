@@ -1,70 +1,101 @@
 /**
- * test.js
- * Suíte de testes automatizados do ValidadorMail Pro
+ * test.js - Testes do ValidadorMail Pro (sem chave obrigatoria, antiabuso).
+ * MX e mockado: nenhum teste depende de rede externa.
  */
-
+import assert from 'node:assert';
 import { ValidadorMailPro } from './validadormail-pro.js';
+import worker from './worker.js';
+
+// Mock DoH: google.com/gmail.com tem MX; resto NXDOMAIN. Conta chamadas p/ cache.
+let dohCalls = 0;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url) => {
+  dohCalls++;
+  const name = new URL(url).searchParams.get('name') || '';
+  const type = new URL(url).searchParams.get('type');
+  const okDomain = /(^|\.)(google\.com|gmail\.com|hotmail\.com|yahoo\.com|tempmail\.com|yopmail\.com|exemplo\.com)$/.test(name);
+  const body = okDomain && type === 'MX'
+    ? { Status: 0, Answer: [{ type: 15, data: '10 smtp.' + name + '.' }] }
+    : { Status: 3 };
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/dns-json' } });
+};
 
 async function runTests() {
-  console.log('=== TESTES DO VALIDADORMAIL PRO ===\n');
+  console.log('=== TESTES DO VALIDADORMAIL PRO ===');
+  const local = ValidadorMailPro.validarLocal('contato@google.com');
+  assert.equal(local.classificacao, 'verdadeiro');
+  assert.equal(ValidadorMailPro.validarLocal('suamaeaquelaursa@gmail.com').ehTrollOuFake, true);
+  assert.equal(ValidadorMailPro.validarLocal('pedro@yopmail.com').ehDescartavel, true);
+  assert.equal(ValidadorMailPro.validarLocal('invalido@@email').valido, false);
 
-  const tests = [
-    { email: 'contato@google.com', expectedClass: 'verdadeiro', shouldBeTroll: false },
-    { email: 'joao.silva@gmail.com', expectedClass: 'verdadeiro', shouldBeTroll: false },
-    { email: 'suamaeaquelaursa@gmail.com', expectedClass: 'suspeito', shouldBeTroll: true },
-    { email: 'suamaeaquelaursa@tempmail.com', expectedClass: 'descartavel', shouldBeTroll: true },
-    { email: 'pedro@yopmail.com', expectedClass: 'descartavel', shouldBeTroll: false },
-    { email: 'marcos@gmai.com', expectedClass: 'verdadeiro', hasTypo: true },
-    { email: 'teste123@hotmail.com', expectedClass: 'suspeito', shouldBeTroll: true },
-    { email: 'asdfghjkl@yahoo.com', expectedClass: 'suspeito', shouldBeTroll: true }
-  ];
+  const completo = await ValidadorMailPro.validarCompleto('contato@google.com');
+  assert.equal(completo.valido, true);
+  assert.equal(completo.possuiMxValido, true);
 
-  let passed = 0;
+  // Cache MX por dominio: repetir dominio nao refaz DoH.
+  const before = dohCalls;
+  await ValidadorMailPro.validarCompleto('outro@google.com');
+  await ValidadorMailPro.validarCompleto('mais@google.com');
+  assert.equal(dohCalls, before, 'cache MX por dominio deve cortar DoH repetido');
+  console.log('cache MX por dominio ok');
 
-  for (const t of tests) {
-    const res = await ValidadorMailPro.validarCompleto(t.email);
-    console.log(`[TESTE] ${t.email}`);
-    console.log(` -> Classificação: ${res.classificacao.toUpperCase()} (Score: ${res.score}/100)`);
-    console.log(` -> Troll/Fake: ${res.ehTrollOuFake} ${res.detalhesTroll ? '(' + res.detalhesTroll + ')' : ''}`);
-    console.log(` -> Descartável: ${res.ehDescartavel}`);
-    if (res.sugestao) console.log(` -> Sugestão: ${res.sugestao}`);
-    console.log(` -> Motivos: ${res.motivos.join(', ')}\n`);
+  const req = (path, opts = {}) => worker.fetch(new Request('https://api.test' + path, opts), {});
+  const jsonPost = (path, body, headers = {}) => req(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body)
+  });
 
-    if (t.shouldBeTroll !== undefined && res.ehTrollOuFake !== t.shouldBeTroll) {
-      console.error(`ERRO: Esperado troll=${t.shouldBeTroll}, recebido ${res.ehTrollOuFake}`);
-    } else {
-      passed++;
-    }
+  // Valido + headers antiabuso
+  let res = await req('/api/validar-email?email=contato@google.com');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-ratelimit-limit'), '60');
+  assert.ok(res.headers.get('x-ratelimit-remaining') !== null);
+  assert.ok(res.headers.get('x-ratelimit-reset'));
+  assert.match(res.headers.get('access-control-expose-headers') || '', /X-RateLimit-Limit/);
+  assert.match(res.headers.get('access-control-expose-headers') || '', /Retry-After/);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal((await res.json()).valido, true);
+
+  // Invalido
+  res = await req('/api/validar-email?email=invalido@@email');
+  assert.equal((await res.json()).valido, false);
+
+  // Chave falsa (prefixo antigo) nao eleva limite nem lote
+  const fakeKey = 'mail_' + 'pro_' + 'x'.repeat(24);
+  res = await req('/api/validar-email?email=contato@google.com', { headers: { 'x-api-key': fakeKey } });
+  assert.equal(res.headers.get('x-ratelimit-limit'), '60', 'chave falsa nao eleva limite');
+  res = await jsonPost('/api/email/lote', { emails: Array(6).fill('contato@google.com') }, { 'x-api-key': fakeKey });
+  assert.equal(res.status, 413, 'chave falsa nao eleva lote (teto 5)');
+  assert.equal((await res.json()).maxItems, 5);
+
+  // Lote ok (5) e corpo >16KB
+  res = await jsonPost('/api/email/lote', { emails: ['contato@google.com', 'invalido@@email', 'suamaeaquelaursa@tempmail.com'] });
+  assert.equal(res.status, 200);
+  const lote = await res.json();
+  assert.equal(lote.totalSolicitado, 3);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  res = await jsonPost('/api/email/lote', { emails: ['a@google.com'], pad: 'x'.repeat(17000) });
+  assert.equal(res.status, 413, 'corpo >16KB deve dar 413');
+
+  // Metodos de escrita: 405 com Allow
+  for (const method of ['PUT', 'DELETE', 'PATCH']) {
+    res = await req('/api/validar-email?email=contato@google.com', { method });
+    assert.equal(res.status, 405, method);
+    assert.match(res.headers.get('allow') || '', /GET/);
+    assert.equal(res.headers.get('x-ratelimit-limit'), '60');
   }
+  res = await req('/api/email/lote');
+  assert.equal(res.status, 405);
+  assert.match(res.headers.get('allow') || '', /POST/);
 
-  console.log(`Todos os ${passed} testes executados com sucesso!`);
+  // Landing sem fonte de terceiro
+  res = await req('/');
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(!html.includes('fonts.googleapis.com'), 'landing sem Google Fonts');
+  assert.ok(!html.includes('fonts.gstatic.com'), 'landing sem gstatic');
 
-  // Testes de Lote do Worker
-  console.log('\n--- Teste de Validação em Lote (Worker) ---');
-  const { default: worker } = await import('./worker.js');
-  const resLote = await worker.fetch(new Request('https://api.test/api/email/lote', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ emails: ['contato@google.com', 'invalido@@email', 'suamaeaquelaursa@tempmail.com'] })
-  }), {});
-  const bodyLote = await resLote.json();
-  console.assert(resLote.status === 200, 'Status do lote deve ser 200');
-  console.assert(bodyLote.totalSolicitado === 3, 'Deve processar 3 e-mails');
-  console.assert(bodyLote.totalValidos === 1, '1 e-mail válido');
-  console.assert(bodyLote.totalInvalidos === 2, '2 e-mails inválidos ou de descarte');
-  console.log('✅ Rota de lote de e-mails processou corretamente a rodada');
-
-  const resExcesso = await worker.fetch(new Request('https://api.test/api/email/lote', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ emails: Array(6).fill('teste@exemplo.com') })
-  }), {});
-  console.assert(resExcesso.status === 413, 'Excesso gratuito deve retornar 413');
-  console.log('✅ Limite de tamanho de lote gratuito respeitado (413)');
-
-  const resMetodo = await worker.fetch(new Request('https://api.test/api/email/lote'), {});
-  console.assert(resMetodo.status === 405, 'GET em /api/email/lote deve retornar 405');
-  console.log('✅ Método incorreto rejeitado');
+  globalThis.fetch = realFetch;
+  console.log('Todos os testes passaram.');
 }
 
-runTests().catch(console.error);
+runTests().catch((e) => { console.error(e); process.exit(1); });

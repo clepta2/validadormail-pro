@@ -1,25 +1,25 @@
 # 🛡️ ValidadorMail Pro
 
 > **Documentação Oficial da API & SDK de Auditoria Profunda de E-mails.**  
-> 🔒 **Atenção:** Este repositório destina-se exclusivamente à visualização de documentação técnica e integração do cliente SDK. O serviço de API em nuvem é operado através do nosso **Site de APIs (em breve)**. O acesso aos endpoints na borda requer obrigatoriamente uma **Chave de API (`x-api-key`)** ativa.
+> 🔒 **Atenção:** Este repositório destina-se exclusivamente à visualização de documentação técnica e integração do cliente SDK. O serviço de API em nuvem é operado através do nosso **Site de APIs (em breve)**. O acesso aos endpoints na borda não exige chave obrigatória
 
-[![Status](https://img.shields.io/badge/Status-Cloudflare%20Edge%20API-success.svg)](#)
-[![CI/CD Tests](https://github.com/clepta2/validadormail-pro/actions/workflows/test.yml/badge.svg)](https://github.com/clepta2/validadormail-pro/actions)
-[![Padrão](https://img.shields.io/badge/Padrão-RFC%205322%20%26%20DNS%20MX-blue.svg)](#)
-[![Autenticação](https://img.shields.io/badge/Autenticação-x--api--key%20Obrigatória-orange.svg)](#)
-[![License: Proprietary](https://img.shields.io/badge/License-Proprietária%20%2F%20Portal%20de%20APIs-red.svg)](LICENSE)
+[![CI](https://github.com/clepta2/validadormail-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/validadormail-pro/actions/workflows/ci.yml)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: Proprietary](https://img.shields.io/badge/License-Propriet%C3%A1ria-red.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+
+> Leitura pública sem chave obrigatória, com limite único antiabuso por IP/cache e escrita bloqueada (405). Nenhuma chave eleva cota ou lote: limite público de 60 req/min por IP (isolate) e lote de até 5 e-mails, corpo até 16 KB. Não registre e-mail completo em log.
 
 ---
 
 ## 🔒 Acesso à API e Chaves
 
-Para consumir esta API nos seus sistemas, cadastre-se no nosso **Site de APIs** para obter sua chave de acesso (`x-api-key`).
+Sem chave obrigatória: basta chamar o endpoint. Enviar `x-api-key`/`Authorization` é ignorado para cota — nenhuma chave (inclusive prefixos antigos) eleva limite ou tamanho de lote.
 
-Todas as requisições aos endpoints em nuvem devem incluir a chave no cabeçalho:
 ```http
 GET /api/validar-email?email=contato@google.com HTTP/1.1
 Host: validadormail-pro-api.clepta3.workers.dev
-x-api-key: SUA_CHAVE_DO_PORTAL
 ```
 
 ---
@@ -56,27 +56,20 @@ console.log(resCompleto.servidoresMx);   // ["smtp.google.com"]
 
 ---
 
-## 🌐 Endpoint Anycast Edge (Requer x-api-key)
+## 🌐 Endpoint Anycast Edge (sem chave obrigatória)
 
 * **Endpoint Cloudflare:** `GET https://validadormail-pro-api.clepta3.workers.dev/api/validar-email?email=...`
 * **Cluster:** Cloudflare Anycast (`clepta3.workers.dev`)
-* **Autenticação:** Header `x-api-key` ou `Authorization: Bearer <key>`
+* **Autenticação:** sem chave obrigatória; chave enviada é ignorada para cota
 * **Latência:** `<15ms`
-
-### Exemplo via cURL:
-```bash
-curl -X GET "https://validadormail-pro-api.clepta3.workers.dev/api/validar-email?email=contato@google.com" \
-  -H "x-api-key: SUA_CHAVE_DO_PORTAL"
-```
 
 ### Exemplo via cURL:
 ```bash
 curl -X GET "https://validadormail-pro-api.clepta3.workers.dev/api/validar-email?email=suamaeaquelaursa@gmail.com"
 
-# Validação em lote (Batch) — até 50 e-mails Pro ou 5 gratuitos
+# Validação em lote (Batch) — até 5 e-mails por requisição
 curl -X POST "https://validadormail-pro-api.clepta3.workers.dev/api/email/lote" \
   -H "Content-Type: application/json" \
-  -H "x-api-key: SUA_CHAVE_DO_PORTAL" \
   -d '{"emails": ["contato@google.com", "financeiro@empresa.com.br", "teste@tempmail.com"]}'
 ```
 
@@ -84,9 +77,9 @@ curl -X POST "https://validadormail-pro-api.clepta3.workers.dev/api/email/lote" 
 
 ## 🛡️ Rate Limiting & Proteção de Cotas
 
-- **Plano Gratuito:** até 60 req/min por isolate de borda.
-- **Plano Pro / Enterprise (`x-api-key`):** até 300 req/min.
-- Para higienização de bases e formulários massivos, utilize a rota de lote (`/api/email/lote`) para processar até 50 e-mails por chamada.
+- **Limite público único:** até 60 req/min por IP em cada isolate de borda; nenhuma chave eleva esse limite.
+- Respostas trazem `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (e `Retry-After` no 429), expostos via `Access-Control-Expose-Headers`. Respostas com e-mail levam `Cache-Control: no-store`.
+- A rota de lote (`/api/email/lote`) processa até 5 e-mails por chamada, com corpo de até 16 KB; cada item conta no limite. Consultas MX têm cache por domínio (TTL curto) para cortar amplificação.
 - O contador em memória do Worker é local por isolate e não representa uma cota diária global centralizada.
 
 ### Exemplo de Resposta JSON:
@@ -118,6 +111,6 @@ curl -X POST "https://validadormail-pro-api.clepta3.workers.dev/api/email/lote" 
 
 ## 📄 Licença
 
-Distribuído sob licença MIT. Veja `LICENSE` para mais detalhes.
+Licença proprietária — todos os direitos reservados. Veja `LICENSE` para mais detalhes. (`package.json`: `UNLICENSED`.)
 
 Copyright (c) 2026 clepta2
